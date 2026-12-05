@@ -311,17 +311,58 @@ fn a_rotated_quad_outside_the_canvas_still_fills_with_the_backdrop() {
     }
 }
 
-/// Review 2 (guard test, passes before and after): a layer mask is warped WITHOUT the canvas, so a
-/// reducing whole-canvas quad leaves its outer value at 1.0 (the reveal-all default it blends into),
-/// where the pixel layer under the same crop repeats the canvas edge. Pinned so the divergence
-/// between the two paths stays visible.
+/// A reveal-all mask painted white: its outer value stays 1.0 after a reducing whole-canvas crop, as
+/// both the canvas edge it repeats and the default it used to blend into are reveal.
 #[test]
-fn a_layer_mask_keeps_todays_fade_at_the_canvas_edge() {
+fn a_reveal_all_mask_stays_reveal_at_the_canvas_edge() {
     let mut s = grey_layer_with_full_mask(crate::session());
     let (layers, w, h) = crop(&mut s, &WHOLE_CANVAS, 64, 64);
     assert_eq!((w, h), (64, 64));
     let m = layers[1].mask.clone().unwrap();
-    assert_eq!(m.surface.sample_channel(32, 32, 0), 1.0, "the mask interior stays reveal");
-    assert_eq!(m.surface.sample_channel(32, 0, 0), 1.0, "mask outer value at (32, 0)");
-    assert_eq!(m.surface.sample_channel(0, 0, 0), 1.0, "mask corner value at (0, 0)");
+    for (x, y) in [(32, 32), (32, 0), (0, 0), (63, 63)] {
+        assert_eq!(m.surface.sample_channel(x, y, 0), 1.0, "mask value at ({x}, {y})");
+    }
+}
+
+/// #20726: a hide-by-default mask painted fully white over the canvas reveals the whole layer. A
+/// reducing whole-canvas crop warps it with the canvas, as it does the layer's pixels, so its outer
+/// rows and corners stay fully revealing instead of blending in the hide default there.
+#[test]
+fn a_hide_all_mask_painted_white_keeps_its_reveal_at_the_canvas_edge() {
+    for size in [64, 128] {
+        let mut s = crate::session();
+        let mut doc = Document::with_background("grey", Size::new(SIDE, SIDE), ColorMode::Rgb, SampleType::U8, Color::WHITE);
+        let fmt = doc.pixel_format();
+        let mut paint = Layer::new("Paint", LayerContent::Raster(Surface::new(fmt)));
+        paint.surface_mut().unwrap().fill_rect(Rect::from_xywh(0, 0, SIDE, SIDE), &[GREY, GREY, GREY, 1.0]);
+        let mut mask = photocraft_doc::LayerMask::hide_all();
+        mask.surface.fill_rect(Rect::from_xywh(0, 0, SIDE, SIDE), &[1.0]);
+        paint.mask = Some(mask);
+        doc.layers.push(paint);
+        s.add_document(doc, None);
+        let (layers, _, _) = crop(&mut s, &WHOLE_CANVAS, size, size);
+        let m = layers[1].mask.clone().unwrap();
+        let last = size as i32 - 1;
+        for (x, y) in [(last / 2, last / 2), (last / 2, 0), (0, last / 2), (0, 0), (last, last)] {
+            assert_eq!(m.surface.sample_channel(x, y, 0), 1.0, "{size}: mask value at ({x}, {y})");
+        }
+    }
+}
+
+/// #20726: an alpha channel painted white over the canvas keeps its outer value after a reducing
+/// whole-canvas crop, instead of blending in its black default at the edge.
+#[test]
+fn an_alpha_channel_painted_white_keeps_its_value_at_the_canvas_edge() {
+    let mut s = crate::session();
+    let mut doc = Document::with_background("grey", Size::new(SIDE, SIDE), ColorMode::Rgb, SampleType::U8, Color::WHITE);
+    let mut surface = Surface::new(photocraft_doc::PixelFormat::GRAY8);
+    surface.fill_rect(Rect::from_xywh(0, 0, SIDE, SIDE), &[1.0]);
+    doc.channels.push(photocraft_doc::AlphaChannel::new("Alpha 1", surface));
+    s.add_document(doc, None);
+    s.execute(CMD, json!({"corners": WHOLE_CANVAS, "width": 64, "height": 64})).unwrap();
+    let doc = &s.active().unwrap().doc;
+    let ch = &doc.channels[0].surface;
+    for (x, y) in [(32, 32), (32, 0), (0, 32), (0, 0), (63, 63)] {
+        assert_eq!(ch.sample_channel(x, y, 0), 1.0, "channel value at ({x}, {y})");
+    }
 }
