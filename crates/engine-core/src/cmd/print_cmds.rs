@@ -1610,6 +1610,15 @@ fn print_one_copy(s: &mut Session, p: &Value) -> Result<Value> {
         }
     }
     q["copies"] = json!(1);
+    // Separations remembered from a CMYK print can't print another mode: PhotoCraft Manages
+    // Colors takes over, as the Print dialog switches when it opens on such a document (#23552).
+    let cmyk = s.active().is_some_and(|d| d.doc.mode == ColorMode::Cmyk);
+    if !cmyk && q["colorHandling"] == "separations" {
+        q["colorHandling"] = json!("photocraftManages");
+        if !q["printerProfile"].is_string() {
+            q["printerProfile"] = json!("coated-cmyk");
+        }
+    }
     do_print(s, &q, "file.printOneCopy")
 }
 

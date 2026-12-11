@@ -70,3 +70,23 @@ fn print_separations_dry_run_accepts_only_cmyk_without_spooling() {
         }
     }
 }
+
+#[test]
+fn print_one_copy_after_separations_prints_another_mode_with_managed_colors() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = crate::session();
+    session.execute("file.new", json!({"width": 5, "height": 4, "mode": "cmyk"})).unwrap();
+    let plates = dir.path().join("plates.pdf");
+    session.execute("file.print", json!({"colorHandling": "separations", "output": plates, "send": false, "dryRun": true})).unwrap();
+    let again = dir.path().join("again.pdf");
+    session.execute("file.printOneCopy", json!({"output": again, "send": false, "dryRun": true})).unwrap();
+    assert!(String::from_utf8_lossy(&std::fs::read(again).unwrap()).contains("/Count 4"), "a CMYK document still prints its plates");
+    for mode in ["rgb", "grayscale", "lab"] {
+        session.execute("file.new", json!({"width": 5, "height": 4, "mode": mode})).unwrap();
+        let path = dir.path().join(format!("{mode}.pdf"));
+        let result = session.execute("file.printOneCopy", json!({"output": path, "send": false, "dryRun": true}));
+        assert!(result.is_ok(), "{mode}: {result:?}");
+        let output = std::fs::read(&path).unwrap();
+        assert!(String::from_utf8_lossy(&output).contains("/Count 1"), "{mode}: one composite page");
+    }
+}
