@@ -65,6 +65,31 @@ fn free_transform_far_drag_commits_over_another_layers_pixels() {
     assert_eq!(bounds(&app, paint), photocraft_geom::Rect::new(150, 210, 210, 270), "only the pending scale was committed");
 }
 
+/// With Move › Show Transform Controls on, the controls share the session box's id: the drag of the press that
+/// committed must not open a second session and rotate it (#23555).
+#[test]
+fn free_transform_far_drag_commits_once_with_the_move_tools_transform_controls() {
+    let (mut app, paint, _) = app();
+    app.ui.tool_options.move_show_transform = true;
+    testing::shown(&mut app);
+    let before = app.session.active().unwrap().history.past_len();
+
+    drag(&mut app, [570.0, 230.0], [560.0, 315.0], Modifiers::NONE);
+
+    assert!(app.ui.transform.is_none(), "the press is used up by the commit: no new session is open");
+    let active = app.session.active().unwrap();
+    assert_eq!(active.history.past_len(), before + 1);
+    assert_eq!(active.history.undo_label(), Some("Free Transform"));
+    assert_eq!(bounds(&app, paint), photocraft_geom::Rect::new(150, 210, 210, 270), "only the pending scale was committed");
+
+    // The next press is the controls' own again: a drag on a corner's rotate band opens a session.
+    let corner = [150.0, 210.0];
+    let view = testing::view(&app).unwrap();
+    let outside = view.to_doc(testing::to_screen(&app, corner) + egui::vec2(-10.0, -10.0));
+    drag(&mut app, [outside.x, outside.y], [outside.x + 40.0, outside.y - 40.0], Modifiers::NONE);
+    assert!(app.ui.transform.is_some(), "a later press on the controls still starts Free Transform");
+}
+
 #[test]
 fn free_transform_far_drag_keeps_rotation_for_ctrl_nearby_and_background_presses() {
     for (from, mods) in [([570.0, 230.0], Modifiers::CTRL | Modifiers::COMMAND), ([260.0, 230.0], Modifiers::NONE), ([570.0, 345.0], Modifiers::NONE)] {

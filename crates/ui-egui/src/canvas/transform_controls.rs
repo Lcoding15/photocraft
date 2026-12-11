@@ -243,7 +243,8 @@ pub(crate) fn show(app: &mut PhotocraftApp, ui: &mut egui::Ui, rect: egui::Rect,
     // The rules a new session starts with (`TransformSession::box_rules` in Free mode), so the drag reads the same
     // before and after the hand-off.
     let out = controls_box(app, start, state, bounds, &space.view, ui.ctx().pixels_per_point(), crate::transform_tool::box_id(ui)).show_at(ui, rect);
-    if !out.edit.events.iter().any(|event| matches!(event, EditEvent::Begin { .. })) {
+    let used = press_used(ui);
+    if used || !out.edit.events.iter().any(|event| matches!(event, EditEvent::Begin { .. })) {
         return;
     }
     if begin_controls(app, ui.ctx()) != ControlsPress::Started {
@@ -260,6 +261,27 @@ pub(crate) fn show(app: &mut PhotocraftApp, ui: &mut egui::Ui, rect: egui::Rect,
             t.session.apply(TransformEdit::Box(event), now);
         }
     }
+}
+
+/// Where [`use_up_press`] keeps its mark.
+fn used_press_id() -> egui::Id {
+    egui::Id::unique("transform_controls.used_press")
+}
+
+/// Marks the held press as used: a far plain press that committed Free Transform (#22149). The controls share the
+/// session box's id, so on that press's drag they would open a new session and rotate it (#23555).
+pub(crate) fn use_up_press(ctx: &egui::Context) {
+    ctx.data_mut(|data| data.insert_temp(used_press_id(), true));
+}
+
+/// Whether the held press was used up by [`use_up_press`]; the mark is dropped once the button is released.
+fn press_used(ui: &egui::Ui) -> bool {
+    let used = ui.ctx().data(|data| data.get_temp::<bool>(used_press_id())).unwrap_or(false);
+    if used && !ui.input(|input| input.pointer.primary_down()) {
+        ui.ctx().data_mut(|data| data.remove::<bool>(used_press_id()));
+        return false;
+    }
+    used
 }
 
 #[cfg(test)]
